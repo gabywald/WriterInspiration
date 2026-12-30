@@ -48,7 +48,7 @@ class BiographicTable( object ) :
         nextSubTable = None
         for line in data : 
             resultTableHead = re.match( "^Table (.*?)(\t(.*?))?(\t(.*?))?$", line)
-            resultTableContent = re.match( "^\t(.*?)(\t\[(.*?)\])?(\t\{(.*?)\})?$", line )
+            resultTableContent = re.match( r"^\t(.*?)(\t\[(.*?)\])?(\t\{(.*?)\})?\s*$", line )
             if (resultTableHead != None) : 
                 if (nextTable != None) : 
                     tables[ nextTable.name ] = nextTable
@@ -70,7 +70,8 @@ class BiographicTable( object ) :
     @classmethod
     def loadEquipmentTables( self ) : 
         """Load / Return Equipment Tables"""
-        return self.subLoad( self._equipments, "tableEquipementsCyberAge" )
+        self._equipments = self.subLoad( self._equipments, "tableEquipementsCyberAge" )
+        return self._equipments
     
     @classmethod
     def loadJobsToSkills( self ) : 
@@ -197,3 +198,45 @@ def selectBiographicElements( number ) :
     for i in range(0, number) : 
         results.append( selectRandomBiographic( tables ) )
     return results
+
+def _pickConcreteEquipmentItems( table, count ) :
+    """Pick concrete entries from an equipment sub-table, avoiding self-referential reroll loops."""
+    candidates = [
+        table.contents[i].strip()
+        for i in range(0, len(table.contents))
+        if table.linksTo[i] != table.name
+    ]
+    if (not candidates) :
+        return []
+    if (count <= len(candidates)) :
+        return random.sample(candidates, count)
+    return [random.choice(candidates) for _ in range(count)]
+
+def selectRandomEquipment( tables, tableName = "Equipement" ) :
+    """Choose randomly an equipment element from equipment tables, following sub-table links."""
+    if (not tables or tableName not in tables) :
+        return None
+    parts = []
+    visited = set()
+    current = tableName
+    while (current != None and current in tables) :
+        table = tables[ current ]
+        if (not table.contents) :
+            break
+        index = random.randint(0, len(table.contents) - 1)
+        content = table.contents[index].strip()
+        link = table.linksTo[index]
+        if (link == current) :
+            # Self-links in equipment tables (e.g. "{Deux équipements auditifs}") represent picking two concrete items.
+            items = _pickConcreteEquipmentItems(table, 2)
+            if (items) :
+                parts.append(" / ".join(items))
+            else :
+                parts.append(content)
+            break
+        parts.append(content)
+        if (link == None or link not in tables or link in visited) :
+            break
+        visited.add(current)
+        current = link
+    return " : ".join(parts) if parts else None
